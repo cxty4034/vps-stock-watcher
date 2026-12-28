@@ -2,7 +2,7 @@ name: VPS Stock Watcher
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '*/10 * * * *'
   workflow_dispatch:
     inputs:
       test_push:

@@ -90,7 +90,7 @@ def test_bark_connectivity(bark_url: str) -> bool:
 def main() -> int:
     print("=== vps-stock-watcher Bark 推送交互配置 ===")
     exists = has_existing_secret()
-    print(f"目标私有仓库：{REPO}")
+    print(f"目标仓库：{REPO}")
     print(f"当前 BARK_URL Secret 状态：{'已配置（直接回车保留原值）' if exists else '未配置'}")
     print("提示：从 iPhone Bark App 首页复制任意一条示例链接直接粘贴即可，脚本会自动提取设备 Key。")
 
@@ -118,7 +118,7 @@ def main() -> int:
     else:
         print("[成功] 测试通知已发出，请查看 iPhone 是否弹出提醒。")
 
-    print(f"正在将 BARK_URL 安全写入 GitHub 私有仓库 Secret ({REPO})...")
+    print(f"正在将 BARK_URL 安全写入 GitHub 仓库 Secret ({REPO})...")
     res = subprocess.run(
         ["gh", "secret", "set", "BARK_URL", "--repo", REPO],
         input=bark_url,
