@@ -1,6 +1,6 @@
 # vps-stock-watcher
 
-轻量级美西电信优化线路 VPS 补货监控（GitHub Actions 每 10 分钟执行 + Bark iPhone 推送）。
+轻量级美西电信优化线路 VPS 补货监控（GitHub Actions 每 15 分钟执行 + Bark iPhone 推送）。
 
 ## 部署只需 3 步
 
@@ -24,4 +24,4 @@ git push -u origin main
 ### 3. 手动跑一次测试
 打开仓库 **Actions** → 选中 **VPS Stock Watcher** → 点击 **Run workflow**：
 - 勾选 **仅发送一条 Bark 测试通知**，点击运行，确认 iPhone 收到测试推送。
-- （可选）不勾选再跑一次，立即生成初始 `state.json` 基线；之后每 10 分钟自动巡检。
+- （可选）不勾选再跑一次，立即生成初始 `state.json` 基线；之后每 15 分钟自动巡检。
