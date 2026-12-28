@@ -1,0 +1,60 @@
+name: VPS Stock Watcher
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+    inputs:
+      test_push:
+        description: '仅发送一条 Bark 测试通知（用于验证推送通畅）'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vps-stock-watcher
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run monitor
+        env:
+          BARK_URL: ${{ secrets.BARK_URL }}
+        run: |
+          if [ "${{ github.event.inputs.test_push }}" = "true" ]; then
+            python monitor.py --test
+          else
+            python monitor.py
+          fi
+
+      - name: Commit and push state.json
+        if: github.event.inputs.test_push != 'true'
+        run: |
+          if [ -n "$(git status --porcelain state.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add state.json
+            git commit -m "chore: update state.json [skip ci]"
+            git push
+          else
+            echo "state.json 无变化，跳过提交"
+          fi
