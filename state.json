@@ -1,0 +1,40 @@
+{
+  "bwg_stock": {
+    "145": {
+      "in_stock": false,
+      "name": "DC9 CN2 GIA 限量版",
+      "price": 38.0
+    },
+    "149": {
+      "in_stock": false,
+      "name": "THE DC6 PLAN 限量版",
+      "price": 53.0
+    },
+    "156": {
+      "in_stock": false,
+      "name": "BiggerBox Pro 限量版",
+      "price": 39.0
+    },
+    "157": {
+      "in_stock": false,
+      "name": "MegaBox Pro 限量版",
+      "price": 49.0
+    },
+    "94": {
+      "in_stock": false,
+      "name": "CN2 GIA-E 10G 限量版",
+      "price": 49.99
+    }
+  },
+  "telegram": {
+    "BandwagonHostNews": "BandwagonHostNews/378",
+    "dmitnews": "dmitnews/507",
+    "vmiss_com": "vmiss_com/70"
+  },
+  "updated_at": "2026-12-28 17:48:58 +08:00",
+  "vmiss_store": {
+    "US.LA.9929": false,
+    "US.LA.CN2": false,
+    "US.LA.TRI": false
+  }
+}
