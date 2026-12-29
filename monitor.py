@@ -8,6 +8,7 @@ vps-stock-watcher: 美西电信优化线路 VPS 补货监控脚本
 3. 搬瓦工补货 Telegram 频道 (https://t.me/s/BandwagonHostNews)
 4. 搬瓦工实时库存页 (https://stock.bwg.net)
 5. VMISS 洛杉矶商店页直探 (容错模块，遇 403/503/Cloudflare 自动跳过)
+6. HostDare 洛杉矶 CN2 GIA 商店页直探 (仅 CSSD1 / CAMD1，容错模块)
 """
 
 from __future__ import annotations
@@ -70,6 +71,7 @@ class AlertItem:
     pub_time: str
     promo_hint: str
     buy_url: str
+    custom_body: str | None = None
 
 
 @dataclass
@@ -126,6 +128,16 @@ VMISS_STORE_TARGETS: tuple[tuple[str, str], ...] = (
     ("US.LA.CN2", "https://app.vmiss.com/store/us-los-angeles-cn2"),
     ("US.LA.TRI", "https://app.vmiss.com/store/us-los-angeles-tri"),
     ("US.LA.9929", "https://app.vmiss.com/store/us-los-angeles-9929"),
+)
+
+HOSTDARE_STORE_TARGETS: tuple[tuple[str, str], ...] = (
+    ("CSSD1", "https://bill.hostdare.com/store/premium-china-optimized-nvme-kvm"),
+    ("CAMD1", "https://bill.hostdare.com/store/premium-china-optimized-amd-kvm-vps-usa"),
+)
+HOSTDARE_PROMO_TIP = (
+    "先晚高峰 ping 185.186.146.8 测丢包；"
+    "结账可试码 DEAL25 / VU6E1H58UY / XW4JNQQJ8L / W3VMAXF40N，"
+    "支付宝付款，系统选 Debian 12"
 )
 
 BWG_STOCK_PAGE_URL = "https://stock.bwg.net"
@@ -260,12 +272,15 @@ def send_bark_notification(
 ) -> bool:
     """发送 Bark iPhone 推送通知，优先 JSON POST，必要时回退 GET。"""
     title = f"【VPS补货】{alert.vendor} - {alert.summary}"
-    body_lines = [
-        clean_snippet(alert.message, limit=150),
-        f"发布时间：{alert.pub_time}",
-        f"优惠码提示：{alert.promo_hint}",
-    ]
-    body = "\n".join(body_lines)
+    if alert.custom_body:
+        body = alert.custom_body
+    else:
+        body_lines = [
+            clean_snippet(alert.message, limit=150),
+            f"发布时间：{alert.pub_time}",
+            f"优惠码提示：{alert.promo_hint}",
+        ]
+        body = "\n".join(body_lines)
 
     if dry_run:
         logger.info("[DRY-RUN] 推送预览 -> 标题: %s | 链接: %s\n%s", title, alert.buy_url, body)
@@ -780,13 +795,196 @@ def check_vmiss_store_direct(
     return changed
 
 
+# ---------- 源 6：HostDare 洛杉矶 CN2 GIA 商店页直探（容错模块） ----------
+
+
+def parse_hostdare_plan_availability(
+    html: str,
+    target_plan: str,
+    page_url: str,
+) -> tuple[bool, bool, str, str, str]:
+    """
+    精准解析 HostDare WHMCS 商店页中的指定套餐卡片（仅精确匹配 CSSD1 / CAMD1，排除高配款）。
+    返回: (是否找到目标卡片, 是否有货, 标价文本, 库存状态文本, 商店页链接)
+    """
+    soup = BeautifulSoup(html, "lxml")
+
+    # 精准选择单个商品卡片，避开 id="products" 的外层容器
+    cards = soup.select("div.product, article.product, .package, .price-table, .pricing-table")
+    out_of_stock_markers = ("0 available", "0 可用", "out of stock", "缺货", "sold out")
+    target_upper = target_plan.strip().upper()
+
+    for card in cards:
+        # 优先匹配 WHMCS 标准标题 <header><span id="productXXX-name">CSSD1</span>
+        name_el = (
+            card.select_one("header span[id$='-name']")
+            or card.select_one(".product-title, .package-name, h2, h3, h4")
+        )
+        if name_el is None:
+            header = card.select_one("header")
+            if header:
+                for span in header.select("span"):
+                    if "qty" not in (span.get("class") or []):
+                        name_el = span
+                        break
+
+        if name_el is None:
+            continue
+
+        plan_name = name_el.get_text(" ", strip=True)
+        # 严格精准匹配，绝不匹配 CSSD2/3、CAMD2/3 等高配款
+        if plan_name.upper() != target_upper:
+            continue
+
+        price_el = card.select_one(".product-pricing, .price")
+        price_text = (
+            re.sub(r"\s+", " ", price_el.get_text(" ", strip=True))
+            if price_el
+            else "标价见商店页"
+        )
+
+        qty_el = card.select_one("header .qty, .qty")
+        qty_text = qty_el.get_text(" ", strip=True) if qty_el else ""
+        card_text = card.get_text(" ", strip=True)
+        lower_qty = qty_text.lower()
+        lower_card = card_text.lower()
+
+        # 查找可点击的订购按钮（排除 disabled）
+        has_order_btn = False
+        for link in card.select("a[href]"):
+            href = (link.get("href") or "").strip()
+            classes = " ".join(link.get("class") or []).lower()
+            if not href or href.startswith("#") or "disabled" in classes:
+                continue
+            if any(tok in href.lower() for tok in ("/store/", "cart.php", "order", "pid=")):
+                has_order_btn = True
+                break
+
+        # 库存数量解析优先于按钮存在性（WHMCS 即使 0 Available 也常渲染 Order Now 按钮）
+        qty_match = re.search(r"(\d+)\s*(?:available|可用)", qty_text or card_text, flags=re.IGNORECASE)
+        if any(marker in lower_qty or marker in lower_card for marker in out_of_stock_markers):
+            in_stock = False
+            stock_status = qty_text or "0 Available"
+        elif qty_match:
+            qty_num = int(qty_match.group(1))
+            in_stock = qty_num > 0
+            stock_status = qty_text or f"{qty_num} Available"
+        elif has_order_btn:
+            in_stock = True
+            stock_status = qty_text or "可订购（有货）"
+        else:
+            in_stock = False
+            stock_status = qty_text or "无可用订购按钮"
+
+        return True, in_stock, price_text, stock_status, page_url
+
+    return False, False, "", "", page_url
+
+
+def check_hostdare_store_direct(
+    state: dict[str, Any],
+    is_cold_start: bool,
+    bark_url: str,
+    dry_run: bool,
+) -> bool:
+    """直探 HostDare 洛杉矶 CN2 GIA 商店页（仅 CSSD1 / CAMD1）；遇 403/503/Cloudflare/超时仅记 warning 并跳过。"""
+    probe_session = build_session(with_retry=False)
+    notify_session = build_session(with_retry=True)
+    hostdare_state: dict[str, dict[str, Any]] = state.setdefault("hostdare_store", {})
+    changed = False
+
+    for plan_name, url in HOSTDARE_STORE_TARGETS:
+        try:
+            resp = probe_session.get(url, timeout=DEFAULT_TIMEOUT)
+        except requests.RequestException as exc:
+            logger.warning("HostDare 商店直探跳过 [%s]（网络异常）：%s", plan_name, exc)
+            continue
+
+        if is_cloudflare_or_blocked(resp.status_code, resp.text):
+            logger.warning(
+                "HostDare 商店直探跳过 [%s]：命中 HTTP %s 或 Cloudflare 验证页",
+                plan_name,
+                resp.status_code,
+            )
+            continue
+
+        if resp.status_code != 200:
+            logger.warning("HostDare 商店直探跳过 [%s]：异常状态码 HTTP %s", plan_name, resp.status_code)
+            continue
+
+        found, in_stock, price_text, stock_status, store_url = parse_hostdare_plan_availability(
+            resp.text, plan_name, url
+        )
+        if not found:
+            logger.warning("HostDare 商店直探 [%s] 未定位到对应套餐卡片，已跳过状态更新", plan_name)
+            continue
+
+        prev_entry = hostdare_state.get(plan_name)
+        is_first_baseline = is_cold_start or (prev_entry is None)
+        prev_in_stock = bool(prev_entry.get("in_stock", False)) if isinstance(prev_entry, dict) else False
+
+        new_entry = {
+            "in_stock": in_stock,
+            "price": price_text,
+            "stock_text": stock_status,
+        }
+
+        if is_first_baseline:
+            hostdare_state[plan_name] = new_entry
+            changed = True
+            logger.info(
+                "[首次基线] HostDare %s 当前状态：%s（%s，%s），仅建档不推送",
+                plan_name,
+                "有货" if in_stock else "无货",
+                price_text,
+                stock_status,
+            )
+            continue
+
+        # 仅在从「无货 -> 有货」跳变时触发 Bark 推送
+        if (not prev_in_stock) and in_stock:
+            custom_body = (
+                f"标价：{price_text}\n"
+                f"当前库存：{stock_status}\n"
+                f"提示：{HOSTDARE_PROMO_TIP}\n"
+                f"检测时间：{now_cst_str()}"
+            )
+            alert = AlertItem(
+                vendor="HostDare",
+                summary=plan_name,
+                message=custom_body,
+                pub_time=now_cst_str(),
+                promo_hint="DEAL25 / VU6E1H58UY / XW4JNQQJ8L / W3VMAXF40N",
+                buy_url=store_url,
+                custom_body=custom_body,
+            )
+            ok = send_bark_notification(notify_session, bark_url, alert, dry_run=dry_run)
+            if not ok:
+                logger.warning("HostDare %s 推送失败，保留原状态待重试", plan_name)
+                continue
+
+        if prev_entry != new_entry:
+            hostdare_state[plan_name] = new_entry
+            changed = True
+
+        logger.info(
+            "HostDare 商店直探完成 [%s]：%s（%s，%s）",
+            plan_name,
+            "有货" if in_stock else "无货",
+            price_text,
+            stock_status,
+        )
+
+    return changed
+
+
 # ---------- 状态读写与主流程 ----------
 
 
 def load_state(state_path: Path) -> tuple[dict[str, Any], bool]:
     """读取 state.json；若不存在则返回空状态并标记冷启动。"""
     if not state_path.exists():
-        return {"telegram": {}, "bwg_stock": {}, "vmiss_store": {}}, True
+        return {"telegram": {}, "bwg_stock": {}, "vmiss_store": {}, "hostdare_store": {}}, True
 
     try:
         data = json.loads(state_path.read_text(encoding="utf-8"))
@@ -795,10 +993,11 @@ def load_state(state_path: Path) -> tuple[dict[str, Any], bool]:
         data.setdefault("telegram", {})
         data.setdefault("bwg_stock", {})
         data.setdefault("vmiss_store", {})
+        data.setdefault("hostdare_store", {})
         return data, False
     except Exception as exc:
         logger.warning("读取 state.json 失败（%s），将按冷启动基线重新初始化", exc)
-        return {"telegram": {}, "bwg_stock": {}, "vmiss_store": {}}, True
+        return {"telegram": {}, "bwg_stock": {}, "vmiss_store": {}, "hostdare_store": {}}, True
 
 
 def save_state(state_path: Path, state: dict[str, Any]) -> None:
@@ -863,6 +1062,7 @@ def main() -> int:
     changed |= check_telegram_channels(session, state, is_cold_start, bark_url, dry_run=args.dry_run)
     changed |= check_bwg_stock(session, state, is_cold_start, bark_url, dry_run=args.dry_run)
     changed |= check_vmiss_store_direct(state, is_cold_start, bark_url, dry_run=args.dry_run)
+    changed |= check_hostdare_store_direct(state, is_cold_start, bark_url, dry_run=args.dry_run)
 
     if changed or is_cold_start:
         save_state(args.state_file, state)
