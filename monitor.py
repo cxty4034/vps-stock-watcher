@@ -916,7 +916,16 @@ def check_hostdare_store_direct(
             resp.text, plan_name, url
         )
         if not found:
-            logger.warning("HostDare 商店直探 [%s] 未定位到对应套餐卡片，已跳过状态更新", plan_name)
+            page_soup = BeautifulSoup(resp.text[:4000], "lxml")
+            page_title = page_soup.title.get_text(" ", strip=True) if page_soup.title else "(无标题)"
+            logger.warning(
+                "HostDare 商店直探 [%s] 未定位到对应套餐卡片（HTTP %s, len=%d, title=%r, final_url=%s），疑似遇 WAF/风控或页面变更，已跳过",
+                plan_name,
+                resp.status_code,
+                len(resp.text),
+                page_title[:80],
+                resp.url,
+            )
             continue
 
         prev_entry = hostdare_state.get(plan_name)
