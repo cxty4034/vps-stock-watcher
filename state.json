@@ -26,13 +26,24 @@
       "price": 49.99
     }
   },
-  "hostdare_store": {},
+  "hostdare_store": {
+    "CAMD1": {
+      "in_stock": false,
+      "price": "$65.99 USD Annually",
+      "stock_text": "0 Available"
+    },
+    "CSSD1": {
+      "in_stock": false,
+      "price": "$60.99 USD Annually",
+      "stock_text": "0 Available"
+    }
+  },
   "telegram": {
     "BandwagonHostNews": "BandwagonHostNews/378",
     "dmitnews": "dmitnews/508",
     "vmiss_com": "vmiss_com/70"
   },
-  "updated_at": "2026-12-29 18:09:33 +08:00",
+  "updated_at": "2026-12-29 18:11:21 +08:00",
   "vmiss_store": {
     "US.LA.9929": false,
     "US.LA.CN2": false,
