@@ -26,12 +26,13 @@
       "price": 49.99
     }
   },
+  "hostdare_store": {},
   "telegram": {
     "BandwagonHostNews": "BandwagonHostNews/378",
-    "dmitnews": "dmitnews/507",
+    "dmitnews": "dmitnews/508",
     "vmiss_com": "vmiss_com/70"
   },
-  "updated_at": "2026-12-28 17:48:58 +08:00",
+  "updated_at": "2026-12-29 18:09:33 +08:00",
   "vmiss_store": {
     "US.LA.9929": false,
     "US.LA.CN2": false,
